@@ -1,6 +1,7 @@
 """사용법
   python main.py generate   주제 선정 → 문구 작성 → 이미지 생성 (out/ 폴더에 저장, 게시는 안 함)
-  python main.py publish    out/ 의 가장 최근 생성 묶음만 인스타에 게시 (이전 테스트 묶음은 건너뜀)
+  python main.py publish    out/ 의 가장 최근 생성 묶음을 전부 게시
+  python main.py publish-next  가장 최근 묶음 중 다음 1개만 게시 (시간 분산용)
 """
 import json
 import shutil
@@ -19,6 +20,16 @@ def generate():
     if not topics:
         print("오늘은 조건에 맞는 주제가 없습니다. (MIN_SCORE를 낮춰보세요)")
         return
+    # 게시 시간 순서: 생활경제 → 사회 → 정치 → 생활경제 → 연예
+    slot_order = {"생활경제": [0, 3], "사회": [1], "정치": [2], "연예": [4]}
+    used = {category: 0 for category in slot_order}
+    def slot(topic):
+        category = topic.get("category", "사회")
+        slots = slot_order.get(category, [5])
+        index = min(used.get(category, 0), len(slots) - 1)
+        used[category] = used.get(category, 0) + 1
+        return slots[index]
+    topics = sorted(topics, key=slot)
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     for i, topic in enumerate(topics, 1):
         print(f"\n▶ 선정: {topic['title']} (화제도 {topic['score']})")
@@ -44,7 +55,7 @@ def _batch_key(folder_name):
     return head if sep and tail.isdigit() else folder_name
 
 
-def publish_pending():
+def publish_pending(limit=None):
     if not config.PUBLIC_IMAGE_BASE:
         sys.exit("PUBLIC_IMAGE_BASE가 비어 있습니다. (README 참고)")
     if not config.OUT_DIR.exists():
@@ -66,7 +77,10 @@ def publish_pending():
     if skipped:
         print(f"이전 묶음 미게시 {len(skipped)}개는 게시하지 않고 건너뜁니다.")
     failed = False
+    published_count = 0
     for meta_file, meta in pending:
+        if limit is not None and published_count >= limit:
+            break
         if _batch_key(meta_file.parent.name) != latest_batch:
             continue
         urls = [f"{config.PUBLIC_IMAGE_BASE}/{p}" for p in meta["images"]]
@@ -74,6 +88,7 @@ def publish_pending():
         try:
             meta["media_id"] = publish.publish_carousel(urls, meta["caption"])
             meta["published"] = True
+            published_count += 1
             print(f"  게시 완료 (media id {meta['media_id']})")
         except Exception as e:
             failed = True
@@ -98,5 +113,7 @@ if __name__ == "__main__":
         generate()
     elif cmd == "publish":
         publish_pending()
+    elif cmd == "publish-next":
+        publish_pending(limit=1)
     else:
         print(__doc__)
