@@ -1,0 +1,60 @@
+name: daily-issue-post
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "실행 방식 (첫 테스트는 generate_only 권장)"
+        type: choice
+        default: generate_only
+        options:
+          - generate_only
+          - publish_only
+          - generate_and_publish
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+      NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      ACCOUNT_HANDLE: ${{ vars.ACCOUNT_HANDLE }}
+      PUBLIC_IMAGE_BASE: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Generate cards
+        if: github.event_name == 'schedule' || inputs.mode != 'publish_only'
+        run: python main.py generate
+      - name: Push images
+        run: |
+          git config user.name "issue-bot"
+          git config user.email "issue-bot@users.noreply.github.com"
+          git add out data
+          git commit -m "cards $(date -u +%F)" || echo "nothing to commit"
+          git push
+      - name: Publish to Instagram
+        if: github.event_name == 'schedule' || inputs.mode != 'generate_only'
+        run: python main.py publish
+      - name: Save status
+        if: always()
+        run: |
+          git add out data
+          git commit -m "status $(date -u +%F)" || echo "nothing to commit"
+          git push || true
