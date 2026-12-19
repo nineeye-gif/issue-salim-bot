@@ -2,15 +2,23 @@ name: daily-issue-post
 
 on:
   schedule:
-    - cron: "0 9 * * *"
+    # 한국시간 07:30 카드 5개 생성 (게시 없음)
+    - cron: "30 22 * * *"
+    # 한국시간 08:00 / 11:30 / 14:30 / 17:30 / 20:30 각 1개 게시
+    - cron: "0 23 * * *"
+    - cron: "30 2 * * *"
+    - cron: "30 5 * * *"
+    - cron: "30 8 * * *"
+    - cron: "30 11 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "실행 방식 (첫 테스트는 generate_only 권장)"
+        description: "실행 방식"
         type: choice
         default: generate_only
         options:
           - generate_only
+          - publish_next
           - publish_only
           - generate_and_publish
 
@@ -40,7 +48,7 @@ jobs:
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
       - name: Generate cards
-        if: github.event_name == 'schedule' || inputs.mode != 'publish_only'
+        if: github.event.schedule == '30 22 * * *' || inputs.mode == 'generate_only' || inputs.mode == 'generate_and_publish'
         run: python main.py generate
       - name: Push images
         run: |
@@ -49,8 +57,11 @@ jobs:
           git add out data
           git commit -m "cards $(date -u +%F)" || echo "nothing to commit"
           git push
-      - name: Publish to Instagram
-        if: github.event_name == 'schedule' || inputs.mode != 'generate_only'
+      - name: Publish next card
+        if: (github.event_name == 'schedule' && github.event.schedule != '30 22 * * *') || inputs.mode == 'publish_next'
+        run: python main.py publish-next
+      - name: Publish all latest cards
+        if: inputs.mode == 'publish_only' || inputs.mode == 'generate_and_publish'
         run: python main.py publish
       - name: Save status
         if: always()
